@@ -12,11 +12,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Check current dark mode state
   try {
     const results = await chrome.tabs.sendMessage(tab.id, { type: 'getState' });
-    isDarkMode = results?.isDarkMode || false;
-    updateUI();
+    if (results && results.isDarkMode !== undefined) {
+      isDarkMode = results.isDarkMode;
+      updateUI();
+    }
   } catch (error) {
-    // Content script not loaded yet, that's okay
-    console.log('Content script not ready');
+    console.log('Content script not ready, starting fresh');
   }
   
   // Toggle button click handler
@@ -28,22 +29,37 @@ document.addEventListener('DOMContentLoaded', async () => {
         type: 'toggle', 
         enable: isDarkMode 
       });
-      updateUI();
     } catch (error) {
-      console.error('Failed to toggle:', error);
+      // Content script might not be loaded, try to reload it
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id },
+          files: ['content.js']
+        });
+        // Wait a bit and try again
+        setTimeout(async () => {
+          await chrome.tabs.sendMessage(tab.id, { 
+            type: 'toggle', 
+            enable: isDarkMode 
+          });
+        }, 100);
+      } catch (e) {
+        console.error('Failed to inject content script:', e);
+      }
     }
+    
+    updateUI();
   });
   
   function updateUI() {
-    const btnText = toggleBtn.querySelector('.btn-text');
     if (isDarkMode) {
       toggleBtn.classList.add('enabled');
-      toggleBtn.querySelector('.btn-text').textContent = 'Disable Dark Mode';
+      toggleBtn.textContent = 'Disable Dark Mode';
       statusEl.textContent = '✓ Dark mode enabled';
       statusEl.classList.add('enabled');
     } else {
       toggleBtn.classList.remove('enabled');
-      toggleBtn.querySelector('.btn-text').textContent = 'Enable Dark Mode';
+      toggleBtn.textContent = 'Enable Dark Mode';
       statusEl.textContent = 'Dark mode disabled';
       statusEl.classList.remove('enabled');
     }
